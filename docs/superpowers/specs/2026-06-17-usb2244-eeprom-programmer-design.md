@@ -23,6 +23,29 @@ use case.
 - Default Microchip USB VID is `0x0424`; exact PID to be confirmed from the
   physical board during discovery.
 
+## Discovery Update (2026-06-17) — supersedes parts of this spec
+
+Static analysis of the installed Microchip/SMSC tooling (USBDM/PLDU) corrected the
+transport assumption below. See `protocol/USB2244-protocol.md` for full detail.
+
+- **Mechanism is USB DFU over WinUSB, not SCSI pass-through.** The board is put
+  into a DFU programming mode where it re-enumerates as **VID 0x0424 / PID 0x2DF0**
+  ("SMSC DFU Driver v2") bound to WinUSB, interface GUID
+  `{08B51F61-6E16-11d3-979E-00D0E8431052}`.
+- **Config image is a `.dat` file** read/written via an `nvstore` operation
+  (DFU UPLOAD/DNLOAD); firmware uses a `.dfu` file. `nvstore … i` reads the
+  device EEPROM into a `.dat`; `nvstore … o` writes it.
+- Therefore: `transport` is **WinUSB/libusb (pyusb) speaking DFU**, not SCSI;
+  `config` decodes a `.dat` image (header carries VID/PID/DID); the "golden
+  image" fixture is a `.dat` obtained via `nvstore i`.
+- The reference tool is **native MFC**, so there is no managed assembly to
+  decompile; discovery uses static binary/INF/ReadMe analysis (done) + a
+  confirming USB capture (USBPcap, pending).
+
+The sections below predate this finding; treat the **transport/codec specifics**
+as superseded by the discovery notes, while the **goal, layering, CLI surface,
+and safety model still stand**.
+
 ## Strategy — two stages
 
 ### Stage 1: Protocol discovery (de-risks everything; do first)
