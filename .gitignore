@@ -3,3 +3,4 @@ __pycache__/
 *.egg-info/
 *.pyc
 .pytest_cache/
+datasheet/datasheet_text.txt
