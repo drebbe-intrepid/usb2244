@@ -60,3 +60,11 @@ def test_ascii_id_and_inquiry_strings():
     assert img[0xCE:0xD3] == b"2240\x00"
     assert img[0xD3] == 0xFF
     assert img[0xD4:0xD8] == b"\xFF\xFF\xFF\xFF"
+
+
+def test_default_product_length_byte_is_computed():
+    # Datasheet lists USB_PRD_STR_LEN default 0x24, but that is inconsistent
+    # with its own default product string "Ultra Fast Media Reader" (23 chars).
+    # A valid USB string descriptor bLength must be 2 + 2*chars = 0x30.
+    img = config.encode(Config())
+    assert img[0x5E] == 0x30

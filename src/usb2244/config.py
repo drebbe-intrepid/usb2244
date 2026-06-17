@@ -4,6 +4,7 @@ Byte map and defaults from protocol/USB2244-eeprom-map.md (datasheet §7.2).
 The configuration image is 256 bytes ending with the ASCII signature "ATA2".
 """
 from __future__ import annotations
+from dataclasses import dataclass
 
 CONFIG_SIZE = 256
 SIGNATURE = b"ATA2"
@@ -46,8 +47,6 @@ def decode_ascii_field(field_bytes: bytes) -> str:
     """Decode an ASCII field, stripping trailing zero padding."""
     return field_bytes.split(b"\x00", 1)[0].decode("ascii")
 
-
-from dataclasses import dataclass
 
 # Field offsets (hex addresses within the 256-byte image) and widths.
 OFF_SER_LEN = 0x00
@@ -109,9 +108,9 @@ class Config:
     att_hlb: int = 0x00
     att_lhb: int = 0x00
     att_hb: int = 0x00
-    ms_power: tuple = (0x08, 0x00)
-    xd_power: tuple = (0x00, 0x08)
-    sd_power: tuple = (0x00, 0x80)
+    ms_power: tuple[int, int] = (0x08, 0x00)
+    xd_power: tuple[int, int] = (0x00, 0x08)
+    sd_power: tuple[int, int] = (0x00, 0x80)
     led_blink_interval: int = 0x02
     led_blink_duration: int = 0x28
     dev0_id: str = "COMBO"
@@ -121,7 +120,7 @@ class Config:
     inquiry_vendor: str = "Generic"
     inquiry_product: str = "2240"
     dyn_num_lun: int = 0xFF
-    dev_lun_map: tuple = (0xFF, 0xFF, 0xFF, 0xFF)
+    dev_lun_map: tuple[int, int, int, int] = (0xFF, 0xFF, 0xFF, 0xFF)
 
 
 def encode(cfg: Config) -> bytes:
@@ -175,6 +174,8 @@ def encode(cfg: Config) -> bytes:
         cfg.inquiry_product, LEN_INQ_PRD)
 
     buf[OFF_DYN_NUM_LUN] = cfg.dyn_num_lun
+    if len(cfg.dev_lun_map) != 4:
+        raise ValueError("dev_lun_map must have exactly 4 bytes")
     buf[OFF_DEV_LUN_MAP:OFF_DEV_LUN_MAP + 4] = bytes(cfg.dev_lun_map)
     buf[OFF_RES_D8:OFF_RES_D8 + 3] = bytes((0x00, 0x03, 0x07))
     buf[OFF_RES_DB:OFF_RES_DB + 3] = bytes((0x5C, 0x56, 0x97))

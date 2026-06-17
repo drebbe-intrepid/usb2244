@@ -36,7 +36,7 @@ guessed layout.
 | 22h | 1 | USB_MFR_STR_LEN | u8 | 10h | manufacturer string desc length |
 | 23h | 1 | USB_MFR_STR_TYP | u8 | 03h | bDescriptorType |
 | 24h–5Dh | 58 | USB_MFR_STR | UTF-16LE | "Generic" | ≤29 chars; 24h–31h text + 32h–5Dh reserved spill |
-| 5Eh | 1 | USB_PRD_STR_LEN | u8 | 24h | product string desc length |
+| 5Eh | 1 | USB_PRD_STR_LEN | u8 | 24h | product string desc length (datasheet default 24h is inconsistent with its own default product string; codec computes bLength = 2+2*chars) |
 | 5Fh | 1 | USB_PRD_STR_TYP | u8 | 03h | bDescriptorType |
 | 60h–99h | 58 | USB_PRD_STR | UTF-16LE | "Ultra Fast Media Reader" | ≤29 chars |
 | 9Ah | 1 | USB_BM_ATT | u8 | 80h | bmAttributes: 80=bus, C0=self, A0=bus+wake, E0=self+wake |
