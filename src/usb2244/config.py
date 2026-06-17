@@ -45,3 +45,139 @@ def encode_ascii_field(text: str, width: int) -> bytes:
 def decode_ascii_field(field_bytes: bytes) -> str:
     """Decode an ASCII field, stripping trailing zero padding."""
     return field_bytes.split(b"\x00", 1)[0].decode("ascii")
+
+
+from dataclasses import dataclass
+
+# Field offsets (hex addresses within the 256-byte image) and widths.
+OFF_SER_LEN = 0x00
+OFF_SER_TYP = 0x01
+OFF_SER_NUM = 0x02
+LEN_SER_NUM = 24
+OFF_VID = 0x1A
+OFF_PID = 0x1C
+OFF_LANG_LEN = 0x1E
+OFF_LANG_TYP = 0x1F
+OFF_LANG_ID = 0x20
+OFF_MFR_LEN = 0x22
+OFF_MFR_TYP = 0x23
+OFF_MFR_STR = 0x24
+LEN_MFR_STR = 58
+OFF_PRD_LEN = 0x5E
+OFF_PRD_TYP = 0x5F
+OFF_PRD_STR = 0x60
+LEN_PRD_STR = 58
+OFF_BM_ATT = 0x9A
+OFF_MAX_PWR = 0x9B
+OFF_ATT_LB = 0x9C
+OFF_ATT_HLB = 0x9D
+OFF_ATT_LHB = 0x9E
+OFF_ATT_HB = 0x9F
+OFF_MS_PWR = 0xA0
+OFF_RES_A2 = 0xA2
+OFF_XD_PWR = 0xA4
+OFF_SD_PWR = 0xA6
+OFF_LED_INT = 0xA8
+OFF_LED_DUR = 0xA9
+OFF_DEV0 = 0xAA
+OFF_DEV1 = 0xB1
+OFF_DEV2 = 0xB8
+OFF_DEV3 = 0xBF
+LEN_DEV = 7
+OFF_INQ_VEN = 0xC6
+LEN_INQ_VEN = 8
+OFF_INQ_PRD = 0xCE
+LEN_INQ_PRD = 5
+OFF_DYN_NUM_LUN = 0xD3
+OFF_DEV_LUN_MAP = 0xD4
+OFF_RES_D8 = 0xD8
+OFF_RES_DB = 0xDB
+
+
+@dataclass
+class Config:
+    """High-level USB2244 configuration (datasheet defaults)."""
+    serial_number: str = "000000225001"
+    vid: int = 0x0424
+    pid: int = 0x2240
+    lang_id: int = 0x0409
+    manufacturer: str = "Generic"
+    product: str = "Ultra Fast Media Reader"
+    bm_attributes: int = 0x80
+    max_power: int = 0x30
+    att_lb: int = 0x40
+    att_hlb: int = 0x00
+    att_lhb: int = 0x00
+    att_hb: int = 0x00
+    ms_power: tuple = (0x08, 0x00)
+    xd_power: tuple = (0x00, 0x08)
+    sd_power: tuple = (0x00, 0x80)
+    led_blink_interval: int = 0x02
+    led_blink_duration: int = 0x28
+    dev0_id: str = "COMBO"
+    dev1_id: str = "MS"
+    dev2_id: str = "SM"
+    dev3_id: str = "SD/MMC"
+    inquiry_vendor: str = "Generic"
+    inquiry_product: str = "2240"
+    dyn_num_lun: int = 0xFF
+    dev_lun_map: tuple = (0xFF, 0xFF, 0xFF, 0xFF)
+
+
+def encode(cfg: Config) -> bytes:
+    """Encode a Config into the 256-byte EEPROM image."""
+    buf = bytearray(CONFIG_SIZE)
+
+    buf[OFF_SER_LEN] = string_descriptor_length(cfg.serial_number)
+    buf[OFF_SER_TYP] = STRING_DESC_TYPE
+    buf[OFF_SER_NUM:OFF_SER_NUM + LEN_SER_NUM] = encode_utf16_field(
+        cfg.serial_number, LEN_SER_NUM)
+
+    buf[OFF_VID:OFF_VID + 2] = cfg.vid.to_bytes(2, "little")
+    buf[OFF_PID:OFF_PID + 2] = cfg.pid.to_bytes(2, "little")
+
+    buf[OFF_LANG_LEN] = 0x04
+    buf[OFF_LANG_TYP] = STRING_DESC_TYPE
+    buf[OFF_LANG_ID:OFF_LANG_ID + 2] = cfg.lang_id.to_bytes(2, "little")
+
+    buf[OFF_MFR_LEN] = string_descriptor_length(cfg.manufacturer)
+    buf[OFF_MFR_TYP] = STRING_DESC_TYPE
+    buf[OFF_MFR_STR:OFF_MFR_STR + LEN_MFR_STR] = encode_utf16_field(
+        cfg.manufacturer, LEN_MFR_STR)
+
+    buf[OFF_PRD_LEN] = string_descriptor_length(cfg.product)
+    buf[OFF_PRD_TYP] = STRING_DESC_TYPE
+    buf[OFF_PRD_STR:OFF_PRD_STR + LEN_PRD_STR] = encode_utf16_field(
+        cfg.product, LEN_PRD_STR)
+
+    buf[OFF_BM_ATT] = cfg.bm_attributes
+    buf[OFF_MAX_PWR] = cfg.max_power
+    buf[OFF_ATT_LB] = cfg.att_lb
+    buf[OFF_ATT_HLB] = cfg.att_hlb
+    buf[OFF_ATT_LHB] = cfg.att_lhb
+    buf[OFF_ATT_HB] = cfg.att_hb
+
+    buf[OFF_MS_PWR], buf[OFF_MS_PWR + 1] = cfg.ms_power
+    buf[OFF_RES_A2], buf[OFF_RES_A2 + 1] = 0x80, 0x00
+    buf[OFF_XD_PWR], buf[OFF_XD_PWR + 1] = cfg.xd_power
+    buf[OFF_SD_PWR], buf[OFF_SD_PWR + 1] = cfg.sd_power
+
+    buf[OFF_LED_INT] = cfg.led_blink_interval
+    buf[OFF_LED_DUR] = cfg.led_blink_duration
+
+    buf[OFF_DEV0:OFF_DEV0 + LEN_DEV] = encode_ascii_field(cfg.dev0_id, LEN_DEV)
+    buf[OFF_DEV1:OFF_DEV1 + LEN_DEV] = encode_ascii_field(cfg.dev1_id, LEN_DEV)
+    buf[OFF_DEV2:OFF_DEV2 + LEN_DEV] = encode_ascii_field(cfg.dev2_id, LEN_DEV)
+    buf[OFF_DEV3:OFF_DEV3 + LEN_DEV] = encode_ascii_field(cfg.dev3_id, LEN_DEV)
+    buf[OFF_INQ_VEN:OFF_INQ_VEN + LEN_INQ_VEN] = encode_ascii_field(
+        cfg.inquiry_vendor, LEN_INQ_VEN)
+    buf[OFF_INQ_PRD:OFF_INQ_PRD + LEN_INQ_PRD] = encode_ascii_field(
+        cfg.inquiry_product, LEN_INQ_PRD)
+
+    buf[OFF_DYN_NUM_LUN] = cfg.dyn_num_lun
+    buf[OFF_DEV_LUN_MAP:OFF_DEV_LUN_MAP + 4] = bytes(cfg.dev_lun_map)
+    buf[OFF_RES_D8:OFF_RES_D8 + 3] = bytes((0x00, 0x03, 0x07))
+    buf[OFF_RES_DB:OFF_RES_DB + 3] = bytes((0x5C, 0x56, 0x97))
+
+    buf[SIGNATURE_OFFSET:SIGNATURE_OFFSET + len(SIGNATURE)] = SIGNATURE
+    return bytes(buf)
