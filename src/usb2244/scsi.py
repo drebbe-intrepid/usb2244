@@ -215,6 +215,19 @@ def find_usb2244_drives(max_index: int = 16):
     return found
 
 
+def is_admin() -> bool:
+    """True if this process has Administrator rights.
+
+    Detecting/reading boards needs raw PhysicalDrive access, which requires
+    elevation; callers use this to explain an empty scan. Returns False if the
+    check is unavailable (non-Windows or restricted).
+    """
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
 # -- drive eject / re-enumerate ------------------------------------------
 class EjectError(Exception):
     pass

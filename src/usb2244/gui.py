@@ -259,10 +259,15 @@ class App:
         if found:
             self.device_combo.current(0)
             self.device_index = found[0][0]
+            self._set_status(f"{len(found)} board(s) found")
         else:
             self.device_index = None
             self.device_combo.set("")
-        self._set_status(f"{len(found)} board(s) found")
+            if not scsi.is_admin():
+                self._set_status("0 boards found — device access needs "
+                                 "Administrator (relaunch elevated)")
+            else:
+                self._set_status("0 boards found")
 
     def _on_device_selected(self, _event) -> None:
         idx = self.device_combo.current()
@@ -292,7 +297,11 @@ class App:
 
     def _require_device(self) -> bool:
         if self.device_index is None:
-            messagebox.showerror("No device", "No USB2244 board selected.")
+            extra = ("" if scsi.is_admin() else
+                     "\n\nNo boards were detected. Device access requires "
+                     "Administrator — relaunch this program elevated.")
+            messagebox.showerror("No device",
+                                 "No USB2244 board selected." + extra)
             return False
         return True
 

@@ -28,3 +28,7 @@ def test_eject_drive_raises_when_device_not_found():
     be = _FakeBackend(found=False)
     with pytest.raises(scsi.EjectError):
         scsi.eject_drive(9, backend=be)
+
+
+def test_is_admin_returns_bool_without_raising():
+    assert isinstance(scsi.is_admin(), bool)
