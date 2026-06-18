@@ -80,6 +80,21 @@ Confirmed from `update_descr_all_devices.exe` strings:
    `.dat` → NVRAM (exact block/segment framing TBD from capture).
 5. DFU reset → device returns to mass-storage mode with new descriptors.
 
+## Confirmed by reading the board's descriptors (reboot-free, via libusb)
+
+The board in normal mode (0424:2240) exposes **exactly one interface: class 0x08
+(Mass Storage) / subclass 0x06 (SCSI) / protocol 0x50 (Bulk-Only Transport)** —
+**no DFU runtime interface**. Therefore the transition into DFU mode (0424:2DF0)
+is **not** a standard DFU_DETACH; it is a **vendor-specific SCSI command** sent
+over the mass-storage Bulk-Only pipe (Windows `IOCTL_SCSI_PASS_THROUGH` to the
+board's `\\.\PhysicalDriveN`). Once in DFU mode the device binds WinUSB and the
+standard DFU UPLOAD/DNLOAD flow applies. This matches USBDM's strings
+(SCSI INQUIRY, `\\.\SMSCPSWD`, "Swap Pnp driver", `DeviceIoControl`).
+
+Remaining unknown: the exact **vendor SCSI CDB** (opcode + payload) that triggers
+the detach, and the DFU **block framing** for `nvstore`. Both are revealed by a
+USB capture, or by disassembling `update_descr_all_devices.exe`.
+
 ## Open questions (resolve via capture + sample .dat)
 
 1. Exact `nvstore` framing: plain DFU DNLOAD/UPLOAD of the `.dat` payload, or a
