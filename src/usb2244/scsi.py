@@ -213,3 +213,127 @@ def find_usb2244_drives(max_index: int = 16):
         if _config.has_valid_signature(data):
             found.append((i, _config.decode(data)))
     return found
+
+
+# -- drive eject / re-enumerate ------------------------------------------
+class EjectError(Exception):
+    pass
+
+
+# SetupAPI / CfgMgr32 constants
+_DIGCF_PRESENT = 0x02
+_DIGCF_DEVICEINTERFACE = 0x10
+_IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080
+_CR_SUCCESS = 0
+
+
+class _GUID(ctypes.Structure):
+    _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+
+
+class _SP_DEVICE_INTERFACE_DATA(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("InterfaceClassGuid", _GUID),
+                ("Flags", wintypes.DWORD), ("Reserved", ctypes.POINTER(wintypes.ULONG))]
+
+
+class _SP_DEVINFO_DATA(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("ClassGuid", _GUID),
+                ("DevInst", wintypes.DWORD), ("Reserved", ctypes.POINTER(wintypes.ULONG))]
+
+
+class _STORAGE_DEVICE_NUMBER(ctypes.Structure):
+    _fields_ = [("DeviceType", wintypes.DWORD), ("DeviceNumber", wintypes.DWORD),
+                ("PartitionNumber", wintypes.DWORD)]
+
+
+# GUID_DEVINTERFACE_DISK {53f56307-b6bf-11d0-94f2-00a0c91efb8b}
+_GUID_DEVINTERFACE_DISK = _GUID(
+    0x53f56307, 0x6b6f, 0x11d0,
+    (ctypes.c_ubyte * 8)(0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b))
+
+
+class _RealEjectBackend:
+    """Maps a PhysicalDrive index to its device instance and requests eject."""
+
+    def devinst_for_drive(self, index: int) -> int:
+        setupapi = ctypes.WinDLL("setupapi", use_last_error=True)
+        cfgmgr = ctypes.WinDLL("cfgmgr32", use_last_error=True)
+        k32 = _kernel32()
+
+        h_devinfo = setupapi.SetupDiGetClassDevsW(
+            ctypes.byref(_GUID_DEVINTERFACE_DISK), None, None,
+            _DIGCF_PRESENT | _DIGCF_DEVICEINTERFACE)
+        if h_devinfo == wintypes.HANDLE(-1).value:
+            raise EjectError("SetupDiGetClassDevsW failed")
+        try:
+            i = 0
+            while True:
+                iface = _SP_DEVICE_INTERFACE_DATA()
+                iface.cbSize = ctypes.sizeof(iface)
+                if not setupapi.SetupDiEnumDeviceInterfaces(
+                        h_devinfo, None, ctypes.byref(_GUID_DEVINTERFACE_DISK),
+                        i, ctypes.byref(iface)):
+                    break
+                i += 1
+                # interface detail (we only need the path string)
+                req = wintypes.DWORD(0)
+                setupapi.SetupDiGetDeviceInterfaceDetailW(
+                    h_devinfo, ctypes.byref(iface), None, 0,
+                    ctypes.byref(req), None)
+                buf = ctypes.create_string_buffer(req.value)
+                # cbSize of detail header is 8 on 64-bit, 6 on 32-bit
+                ctypes.cast(buf, ctypes.POINTER(wintypes.DWORD))[0] = (
+                    8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6)
+                devinfo = _SP_DEVINFO_DATA()
+                devinfo.cbSize = ctypes.sizeof(devinfo)
+                if not setupapi.SetupDiGetDeviceInterfaceDetailW(
+                        h_devinfo, ctypes.byref(iface), buf, req,
+                        ctypes.byref(req), ctypes.byref(devinfo)):
+                    continue
+                path = ctypes.wstring_at(ctypes.addressof(buf) + ctypes.sizeof(wintypes.DWORD))
+                if self._drive_number(k32, path) != index:
+                    continue
+                # walk up to the parent (the USB device) and eject it
+                parent = wintypes.DWORD(0)
+                if cfgmgr.CM_Get_Parent(ctypes.byref(parent), devinfo.DevInst, 0) != _CR_SUCCESS:
+                    return devinfo.DevInst
+                return parent.value
+            raise EjectError(f"no disk device matched PhysicalDrive{index}")
+        finally:
+            setupapi.SetupDiDestroyDeviceInfoList(h_devinfo)
+
+    @staticmethod
+    def _drive_number(k32, path: str) -> int:
+        h = k32.CreateFileW(path, 0, 3, None, 3, 0, None)
+        if h == wintypes.HANDLE(-1).value or not h:
+            return -1
+        try:
+            sdn = _STORAGE_DEVICE_NUMBER()
+            ret = wintypes.DWORD(0)
+            ok = k32.DeviceIoControl(
+                h, _IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 0,
+                ctypes.byref(sdn), ctypes.sizeof(sdn), ctypes.byref(ret), None)
+            return sdn.DeviceNumber if ok else -1
+        finally:
+            k32.CloseHandle(h)
+
+    def request_eject(self, devinst: int) -> None:
+        cfgmgr = ctypes.WinDLL("cfgmgr32", use_last_error=True)
+        veto = ctypes.create_unicode_buffer(256)
+        veto_type = wintypes.DWORD(0)
+        rc = cfgmgr.CM_Request_Device_EjectW(
+            devinst, ctypes.byref(veto_type), veto, 256, 0)
+        if rc != _CR_SUCCESS:
+            raise EjectError(f"CM_Request_Device_Eject failed (CR={rc})")
+
+
+def eject_drive(index: int, backend=None) -> None:
+    r"""Eject/re-enumerate the USB board behind \\.\PhysicalDrive<index>.
+
+    `backend` is injectable for tests; the default talks to Windows
+    SetupAPI/CfgMgr32.
+    """
+    backend = backend or _RealEjectBackend()
+    devinst = backend.devinst_for_drive(index)
+    backend.request_eject(devinst)
