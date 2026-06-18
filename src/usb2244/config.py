@@ -30,6 +30,8 @@ def encode_utf16_field(text: str, width: int) -> bytes:
 def decode_utf16_field(field_bytes: bytes, length_byte: int) -> str:
     """Decode a UTF-16LE string field using its descriptor bLength byte."""
     text_bytes = max(0, length_byte - 2)
+    if text_bytes % 2 != 0:
+        raise ValueError(f"UTF-16 string length byte {length_byte} is odd")
     return field_bytes[:text_bytes].decode("utf-16-le")
 
 
@@ -89,6 +91,7 @@ OFF_INQ_PRD = 0xCE
 LEN_INQ_PRD = 5
 OFF_DYN_NUM_LUN = 0xD3
 OFF_DEV_LUN_MAP = 0xD4
+LEN_DEV_LUN_MAP = 4
 OFF_RES_D8 = 0xD8
 OFF_RES_DB = 0xDB
 
@@ -174,9 +177,9 @@ def encode(cfg: Config) -> bytes:
         cfg.inquiry_product, LEN_INQ_PRD)
 
     buf[OFF_DYN_NUM_LUN] = cfg.dyn_num_lun
-    if len(cfg.dev_lun_map) != 4:
+    if len(cfg.dev_lun_map) != LEN_DEV_LUN_MAP:
         raise ValueError("dev_lun_map must have exactly 4 bytes")
-    buf[OFF_DEV_LUN_MAP:OFF_DEV_LUN_MAP + 4] = bytes(cfg.dev_lun_map)
+    buf[OFF_DEV_LUN_MAP:OFF_DEV_LUN_MAP + LEN_DEV_LUN_MAP] = bytes(cfg.dev_lun_map)
     buf[OFF_RES_D8:OFF_RES_D8 + 3] = bytes((0x00, 0x03, 0x07))
     buf[OFF_RES_DB:OFF_RES_DB + 3] = bytes((0x5C, 0x56, 0x97))
 
@@ -190,7 +193,11 @@ def has_valid_signature(data: bytes) -> bool:
 
 
 def decode(data: bytes) -> Config:
-    """Decode a 256-byte EEPROM image into a Config."""
+    """Decode a 256-byte EEPROM image into a Config.
+
+    Does NOT validate the ATA2 signature — a blank/invalid image still decodes
+    so it can be inspected. Use has_valid_signature() to check validity.
+    """
     if len(data) != CONFIG_SIZE:
         raise ValueError(
             f"config image must be {CONFIG_SIZE} bytes, got {len(data)}")
@@ -224,5 +231,5 @@ def decode(data: bytes) -> Config:
         inquiry_product=decode_ascii_field(
             data[OFF_INQ_PRD:OFF_INQ_PRD + LEN_INQ_PRD]),
         dyn_num_lun=data[OFF_DYN_NUM_LUN],
-        dev_lun_map=tuple(data[OFF_DEV_LUN_MAP:OFF_DEV_LUN_MAP + 4]),
+        dev_lun_map=tuple(data[OFF_DEV_LUN_MAP:OFF_DEV_LUN_MAP + LEN_DEV_LUN_MAP]),
     )
