@@ -57,7 +57,6 @@ class App:
         devmenu.add_command(label="Refresh", command=self.refresh_devices)
         devmenu.add_command(label="Read", command=self.read_device)
         devmenu.add_command(label="Program", command=self.program_device)
-        devmenu.add_command(label="Re-enumerate", command=self.reenumerate_device)
         menubar.add_cascade(label="Device", menu=devmenu)
 
         helpmenu = tk.Menu(menubar, tearoff=0)
@@ -73,8 +72,7 @@ class App:
                           ("Defaults", self.restore_defaults)):
             ttk.Button(bar, text=text, command=cmd).pack(side=tk.LEFT, padx=2)
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=6)
-        for text, cmd in (("Read", self.read_device), ("Program", self.program_device),
-                          ("Re-enumerate", self.reenumerate_device)):
+        for text, cmd in (("Read", self.read_device), ("Program", self.program_device)):
             ttk.Button(bar, text=text, command=cmd).pack(side=tk.LEFT, padx=2)
 
     def _build_device_bar(self) -> None:
@@ -364,24 +362,6 @@ class App:
             else:
                 n = len(result.mismatch_offsets)
                 self._set_status(f"MISMATCH at {n} byte(s) after write")
-
-        self._run_async(task, done)
-
-    def reenumerate_device(self) -> None:
-        if not self._require_device():
-            return
-        drive = self.device_index
-
-        def task():
-            scsi.eject_drive(drive)
-            return drive
-
-        def done(_result, exc):
-            if exc is not None:
-                self._device_error(exc)
-                return
-            self._set_status(f"re-enumerated PhysicalDrive{drive}")
-            self.refresh_devices()
 
         self._run_async(task, done)
 
