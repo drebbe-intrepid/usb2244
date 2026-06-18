@@ -5,6 +5,7 @@ import json
 import queue
 import threading
 import tkinter as tk
+from dataclasses import asdict
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -203,8 +204,13 @@ class App:
         path = filedialog.askopenfilename(filetypes=[("JSON", "*.json")])
         if not path:
             return
-        data = json.loads(Path(path).read_text())
-        cfg = Config(**data)
+        try:
+            data = json.loads(Path(path).read_text())
+            cfg = Config(**data)
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror("Load failed", f"Could not load settings:\n{exc}")
+            self._set_status("load failed")
+            return
         self.base_config = cfg
         self.set_values(formmodel.config_to_values(cfg))
         self.baseline = self.get_values()
@@ -219,7 +225,6 @@ class App:
         if not path:
             return
         cfg = self.current_config()
-        from dataclasses import asdict
         Path(path).write_text(json.dumps(asdict(cfg), indent=2))
         self.baseline = self.get_values()
         self._set_status(f"saved {Path(path).name}")
@@ -375,7 +380,7 @@ class App:
         msg = str(exc)
         if "WinError 5" in msg or "Administrator" in msg:
             msg += "\n\nTry running as Administrator (and close USBDM)."
-        messagebox.showerror("Device error", msg)
+        messagebox.showerror("Error", msg)
         self._set_status("device error")
 
 

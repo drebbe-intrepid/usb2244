@@ -281,6 +281,8 @@ class _RealEjectBackend:
                 setupapi.SetupDiGetDeviceInterfaceDetailW(
                     h_devinfo, ctypes.byref(iface), None, 0,
                     ctypes.byref(req), None)
+                if not req.value:
+                    continue
                 buf = ctypes.create_string_buffer(req.value)
                 # cbSize of detail header is 8 on 64-bit, 6 on 32-bit
                 ctypes.cast(buf, ctypes.POINTER(wintypes.DWORD))[0] = (
