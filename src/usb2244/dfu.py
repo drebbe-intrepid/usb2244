@@ -56,3 +56,43 @@ class DfuStatus:
         poll = data[1] | (data[2] << 8) | (data[3] << 16)
         return cls(status=data[0], poll_timeout_ms=poll,
                    state=data[4], i_string=data[5])
+
+
+class Dfu:
+    """DFU 1.1 engine driving an injected ctrl_transfer callable.
+
+    ctrl_transfer signature matches pyusb's Device.ctrl_transfer:
+        ctrl_transfer(bmRequestType, bRequest, wValue, wIndex, data_or_length)
+    For OUT requests data_or_length is the payload bytes (or None) and the
+    return is the number of bytes written; for IN requests it is the length
+    to read and the return is the bytes read.
+    """
+
+    def __init__(self, ctrl_transfer, interface: int = 0):
+        self._ctrl = ctrl_transfer
+        self.interface = interface
+
+    def detach(self, timeout_ms: int) -> None:
+        self._ctrl(REQTYPE_OUT, DFU_DETACH, timeout_ms, self.interface, None)
+
+    def download(self, block_num: int, data: bytes) -> int:
+        return self._ctrl(REQTYPE_OUT, DFU_DNLOAD, block_num, self.interface,
+                          data)
+
+    def upload(self, block_num: int, length: int) -> bytes:
+        return bytes(self._ctrl(REQTYPE_IN, DFU_UPLOAD, block_num,
+                                self.interface, length))
+
+    def get_status(self) -> DfuStatus:
+        data = self._ctrl(REQTYPE_IN, DFU_GETSTATUS, 0, self.interface, 6)
+        return DfuStatus.parse(bytes(data))
+
+    def get_state(self) -> int:
+        data = self._ctrl(REQTYPE_IN, DFU_GETSTATE, 0, self.interface, 1)
+        return bytes(data)[0]
+
+    def clear_status(self) -> None:
+        self._ctrl(REQTYPE_OUT, DFU_CLRSTATUS, 0, self.interface, None)
+
+    def abort(self) -> None:
+        self._ctrl(REQTYPE_OUT, DFU_ABORT, 0, self.interface, None)
