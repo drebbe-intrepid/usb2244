@@ -5,7 +5,7 @@ from usb2244.config import Config
 def test_default_image_size_and_signature():
     img = config.encode(Config())
     assert len(img) == config.CONFIG_SIZE
-    assert img[0xFC:0x100] == b"ATA2"
+    assert img[0xFC:0x100] == b"ata2"
 
 
 def test_default_vid_pid_little_endian():
@@ -30,7 +30,7 @@ def test_language_block_defaults():
 def test_manufacturer_and_product_strings():
     img = config.encode(Config(manufacturer="Generic", product="Acme Reader"))
     assert img[0x22] == 0x10 and img[0x23] == 0x03
-    assert img[0x24:0x32] == "Generic".encode("utf-16-le").ljust(14, b"\x00")
+    assert img[0x24:0x32] == "Generic".encode("utf-16-le").ljust(14, b"\xff")
     assert img[0x5E] == config.string_descriptor_length("Acme Reader")
     assert img[0x5F] == 0x03
     assert img[0x60:].startswith("Acme Reader".encode("utf-16-le"))

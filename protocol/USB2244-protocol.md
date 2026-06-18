@@ -244,3 +244,49 @@ CURRENT BOARD STATE: stuck in DFU mode (PID 0x2DF0) pending physical replug.
 - Optionally install **USBPcap** (Wireshark is already present) and capture the
   read + a write to confirm the exact DFU/nvstore framing.
 - Decode the `.dat` against the datasheet's EEPROM/descriptor map.
+
+---
+
+## ✅ RESOLVED 2026-06-17 — write protocol cracked via USBPcap capture
+
+USBPcap capture (cold boot enabled it) of a **successful** USBDM "Program" caught
+the write live. Captured on `\\.\USBPcap2` (the board is the **"HS-COMBO" device**,
+serial `000000225001` = PhysicalDrive4 — NOT the "MassStorageClass" reader on
+USBPcap1, which USBDM merely polls; capturing the wrong hub hid the write for
+several attempts).
+
+### The write command (standalone — no enable, no detach, no read)
+
+```
+SCSI CBW → CDB:  CF 54 04 00 00 00 00   (16-byte CDB, rest zero)
+           dir:  DATA OUT
+           len:  dCBWDataTransferLength = 0x200 (512)
+DATA OUT:  512 bytes  = two 256-byte config slots
+CSW:       status 0 (success)
+→ board re-enumerates with the new descriptors
+```
+
+There is **no** `CF 54 01` (DFU detach), **no** `CF 54 03` read, and **no** status
+poll on the target device around the write. Just `CF 54 04` + 512B + CSW.
+
+### Payload layout = 256-byte config **duplicated into two slots**
+
+- bytes `0x000..0x0FF` = slot 0 (the new config)
+- bytes `0x100..0x1FF` = slot 1 (in the capture, still held the *previous* program;
+  the two slots differed at exactly one byte = the changed product-string char).
+- For our writer: **fill both slots with the same valid 256-byte config** to be
+  robust regardless of which slot the chip reads. Our earlier writes sent
+  256 config + 256 **zeros** → invalid slot 1, did not persist.
+
+### SIGNATURE BUG (likely the real reason our writes never persisted)
+
+The working chip's signature at `0xFC` is **lowercase `ata2`** (`61 74 61 32`),
+NOT uppercase `ATA2`. Our `config.py` used `b"ATA2"`, so every image we generated
+carried a bad signature and the chip ignored the write. Fix: `SIGNATURE = b"ata2"`.
+
+### Read command (also confirmed on the wire)
+
+USBDM read = `CF 54 03 00 40`, `dCBWDataTransferLength = 0x208` (520), DATA IN.
+(Our reader used 257; 520 is what USBDM requests. Config still decodes from the
+first 256 bytes.) Preceded by `CF 54 00` (×2, LUN0+LUN1, 13B IN) and `CF 54 02`
+(6B IN, status). Golden 512-byte image saved to `C:\temp\golden_write_512.bin`.

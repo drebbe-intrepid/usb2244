@@ -1,15 +1,19 @@
 """USB2244 configuration EEPROM codec.
 
 Byte map and defaults from protocol/USB2244-eeprom-map.md (datasheet §7.2).
-The configuration image is 256 bytes ending with the ASCII signature "ATA2".
+The configuration image is 256 bytes ending with the signature "ata2" (lowercase
+on the wire — see protocol/USB2244-protocol.md, "RESOLVED 2026-06-17").
 """
 from __future__ import annotations
 from dataclasses import dataclass
 
 CONFIG_SIZE = 256
-SIGNATURE = b"ATA2"
+SIGNATURE = b"ata2"
 SIGNATURE_OFFSET = 0xFC
 STRING_DESC_TYPE = 0x03
+# USB string-descriptor fields are padded with 0xFF (the EEPROM-erased value),
+# matching USBDM's known-good image. Fixed-width ASCII fields pad with 0x00.
+STRING_PAD = 0xFF
 
 
 def string_descriptor_length(text: str) -> int:
@@ -18,13 +22,18 @@ def string_descriptor_length(text: str) -> int:
 
 
 def encode_utf16_field(text: str, width: int) -> bytes:
-    """UTF-16LE encode text, zero-padded to a fixed field width."""
+    """UTF-16LE encode text, padded to a fixed field width with 0xFF.
+
+    USBDM pads unused string-descriptor space with 0xFF (erased EEPROM), not
+    0x00; the bLength byte governs how much the device reads, so padding is
+    cosmetic to the device but kept identical to USBDM for safe writes.
+    """
     data = text.encode("utf-16-le")
     if len(data) > width:
         raise ValueError(
             f"string {text!r} too long: {len(data)} bytes > field width {width}"
         )
-    return data + b"\x00" * (width - len(data))
+    return data + bytes([STRING_PAD]) * (width - len(data))
 
 
 def decode_utf16_field(field_bytes: bytes, length_byte: int) -> str:
@@ -188,14 +197,14 @@ def encode(cfg: Config) -> bytes:
 
 
 def has_valid_signature(data: bytes) -> bool:
-    """True if the image carries the required 'ATA2' NVSTORE signature."""
+    """True if the image carries the required 'ata2' NVSTORE signature."""
     return data[SIGNATURE_OFFSET:SIGNATURE_OFFSET + len(SIGNATURE)] == SIGNATURE
 
 
 def decode(data: bytes) -> Config:
     """Decode a 256-byte EEPROM image into a Config.
 
-    Does NOT validate the ATA2 signature — a blank/invalid image still decodes
+    Does NOT validate the ata2 signature — a blank/invalid image still decodes
     so it can be inspected. Use has_valid_signature() to check validity.
     """
     if len(data) != CONFIG_SIZE:

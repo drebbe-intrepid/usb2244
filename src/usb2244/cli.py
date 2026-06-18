@@ -1,8 +1,8 @@
 """Command-line surface for the USB2244 EEPROM programmer.
 
-File-based commands (build/dump/verify) are implemented via the config codec.
-Device commands (list/backup/read/write/set) remain stubs until Plan C wires
-the DFU/WinUSB transport.
+File commands (build/dump/verify) use the config codec. Device commands
+(list/read/backup/write) talk to the board over SCSI pass-through (scsi.py) and
+need Administrator (raw PhysicalDrive access).
 """
 from __future__ import annotations
 
@@ -11,16 +11,23 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, config
+from . import __version__, config, imagefile
 from .config import Config
 
-DEVICE_COMMANDS = ["list", "backup", "read", "write", "set"]
 FILE_COMMANDS = ["build", "dump", "verify"]
+DEVICE_COMMANDS = ["list", "read", "backup", "write", "set"]
 COMMANDS = DEVICE_COMMANDS + FILE_COMMANDS
 
 _STR_FIELDS = ["serial_number", "manufacturer", "product",
                "inquiry_vendor", "inquiry_product"]
 _INT_FIELDS = ["vid", "pid", "lang_id", "max_power", "bm_attributes"]
+
+
+def _add_field_args(p) -> None:
+    for f in _STR_FIELDS:
+        p.add_argument(f"--{f.replace('_', '-')}", dest=f)
+    for f in _INT_FIELDS:
+        p.add_argument(f"--{f.replace('_', '-')}", dest=f, help="int (e.g. 0x0424)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,23 +37,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version",
                         version=f"usb2244 {__version__}")
-    parser.add_argument("--device", help="Target a specific board.")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Print commands without sending them.")
-
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
-    for name in DEVICE_COMMANDS:
-        sub.add_parser(name, help=f"{name} (device; not yet implemented)")
+
+    sub.add_parser("list", help="List USB2244 boards (PhysicalDrive index)")
+
+    p_read = sub.add_parser("read", help="Read & decode the board's config")
+    p_read.add_argument("--drive", type=int, help="PhysicalDrive index")
+    p_read.add_argument("-o", "--out", help="save raw 256-byte config to file")
+
+    p_backup = sub.add_parser("backup", help="Save the board's 512-byte image")
+    p_backup.add_argument("--drive", type=int, help="PhysicalDrive index")
+    p_backup.add_argument("-o", "--out", required=True, help="output .bin path")
+
+    p_write = sub.add_parser("write", help="Program the board (irreversible)")
+    p_write.add_argument("--drive", type=int, help="PhysicalDrive index")
+    p_write.add_argument("--from-image", help="raw 256/512-byte image to write")
+    _add_field_args(p_write)
+    p_write.add_argument("--yes", action="store_true",
+                         help="actually write (otherwise preview only)")
+
+    sub.add_parser("set", help="set (device; not yet implemented)")
 
     p_build = sub.add_parser("build", help="Build a .dat config image")
     p_build.add_argument("-o", "--out", required=True, help="output .dat path")
     p_build.add_argument("--from", dest="from_json",
                          help="JSON file of config fields (base values)")
-    for f in _STR_FIELDS:
-        p_build.add_argument(f"--{f.replace('_', '-')}", dest=f)
-    for f in _INT_FIELDS:
-        p_build.add_argument(f"--{f.replace('_', '-')}", dest=f,
-                             help="int (e.g. 0x0424)")
+    _add_field_args(p_build)
 
     p_dump = sub.add_parser("dump", help="Decode and print a .dat config image")
     p_dump.add_argument("file", help=".dat image to decode")
@@ -56,11 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _config_from_args(args) -> Config:
-    base = {}
-    if args.from_json:
-        base = json.loads(Path(args.from_json).read_text())
-    cfg = Config(**base)
+# -- config helpers ------------------------------------------------------
+def _apply_fields(cfg: Config, args) -> Config:
     for f in _STR_FIELDS:
         v = getattr(args, f, None)
         if v is not None:
@@ -72,6 +85,42 @@ def _config_from_args(args) -> Config:
     return cfg
 
 
+def _config_from_args(args) -> Config:
+    base = {}
+    if getattr(args, "from_json", None):
+        base = json.loads(Path(args.from_json).read_text())
+    return _apply_fields(Config(**base), args)
+
+
+def _print_config(cfg: Config, sig_ok: bool) -> None:
+    print(f"VID:  {cfg.vid:04X}    PID:  {cfg.pid:04X}")
+    print(f"Serial:       {cfg.serial_number}")
+    print(f"Manufacturer: {cfg.manufacturer}")
+    print(f"Product:      {cfg.product}")
+    print(f"bmAttributes: {cfg.bm_attributes:02X}  MaxPower: {cfg.max_power:02X}")
+    print(f"Signature:    {'valid (ata2)' if sig_ok else 'INVALID'}")
+
+
+# -- device command helpers ----------------------------------------------
+def _resolve_drive(args):
+    """Return a drive index, auto-detecting when --drive is omitted."""
+    from . import scsi
+    if getattr(args, "drive", None) is not None:
+        return args.drive
+    found = scsi.find_usb2244_drives()
+    if not found:
+        print("error: no USB2244 board found (run as Administrator?)",
+              file=sys.stderr)
+        return None
+    if len(found) > 1:
+        idxs = ", ".join(str(i) for i, _ in found)
+        print(f"error: multiple boards found (drives {idxs}); use --drive",
+              file=sys.stderr)
+        return None
+    return found[0][0]
+
+
+# -- file commands -------------------------------------------------------
 def _cmd_build(args) -> int:
     cfg = _config_from_args(args)
     Path(args.out).write_bytes(config.encode(cfg))
@@ -85,15 +134,7 @@ def _cmd_dump(args) -> int:
         print(f"error: expected {config.CONFIG_SIZE} bytes, got {len(data)}",
               file=sys.stderr)
         return 1
-    cfg = config.decode(data)
-    sig_ok = config.has_valid_signature(data)
-    print(f"VID:  {cfg.vid:04X}")
-    print(f"PID:  {cfg.pid:04X}")
-    print(f"Serial:       {cfg.serial_number}")
-    print(f"Manufacturer: {cfg.manufacturer}")
-    print(f"Product:      {cfg.product}")
-    print(f"bmAttributes: {cfg.bm_attributes:02X}  MaxPower: {cfg.max_power:02X}")
-    print(f"Signature:    {'valid (ATA2)' if sig_ok else 'INVALID'}")
+    _print_config(config.decode(data), config.has_valid_signature(data))
     return 0
 
 
@@ -104,29 +145,106 @@ def _cmd_verify(args) -> int:
               file=sys.stderr)
         return 1
     if not config.has_valid_signature(data):
-        print("error: missing/invalid ATA2 signature", file=sys.stderr)
+        print("error: missing/invalid ata2 signature", file=sys.stderr)
         return 1
-    print("OK: valid 256-byte image with ATA2 signature")
+    print("OK: valid 256-byte image with ata2 signature")
     return 0
 
 
-_HANDLERS = {"build": _cmd_build, "dump": _cmd_dump, "verify": _cmd_verify}
+# -- device commands -----------------------------------------------------
+def _cmd_list(args) -> int:
+    from . import scsi
+    found = scsi.find_usb2244_drives()
+    if not found:
+        print("no USB2244 boards found (run as Administrator?)")
+        return 0
+    for idx, cfg in found:
+        print(f"PhysicalDrive{idx}: {cfg.vid:04X}:{cfg.pid:04X} "
+              f"{cfg.serial_number!r} {cfg.product!r}")
+    return 0
+
+
+def _cmd_read(args) -> int:
+    from . import scsi
+    drive = _resolve_drive(args)
+    if drive is None:
+        return 1
+    with scsi.ScsiDrive(drive) as d:
+        data = d.read_config()
+    _print_config(config.decode(data), config.has_valid_signature(data))
+    if args.out:
+        Path(args.out).write_bytes(data)
+        print(f"saved raw config -> {args.out} ({len(data)} bytes)")
+    return 0
+
+
+def _cmd_backup(args) -> int:
+    from . import scsi
+    drive = _resolve_drive(args)
+    if drive is None:
+        return 1
+    with scsi.ScsiDrive(drive) as d:
+        cfg_bytes = d.read_config()
+    image = imagefile.build_eeprom_image(cfg_bytes)
+    Path(args.out).write_bytes(image)
+    print(f"saved 512-byte image -> {args.out}")
+    return 0
+
+
+def _image_to_write(args, current: bytes) -> bytes:
+    """Resolve the 512-byte image to program from --from-image or field edits."""
+    if args.from_image:
+        raw = Path(args.from_image).read_bytes()
+        if len(raw) == imagefile.EEPROM_SIZE:
+            return raw
+        if len(raw) == config.CONFIG_SIZE:
+            return imagefile.build_eeprom_image(raw)
+        raise ValueError(
+            f"--from-image must be {config.CONFIG_SIZE} or "
+            f"{imagefile.EEPROM_SIZE} bytes, got {len(raw)}")
+    # read-modify-write: edit the current config in place
+    cfg = _apply_fields(config.decode(current), args)
+    return imagefile.build_eeprom_image(config.encode(cfg))
+
+
+def _cmd_write(args) -> int:
+    from . import scsi
+    drive = _resolve_drive(args)
+    if drive is None:
+        return 1
+    with scsi.ScsiDrive(drive) as d:
+        current = d.read_config()
+        image = _image_to_write(args, current)
+        new_cfg = config.decode(image[:config.CONFIG_SIZE])
+        print(f"target: PhysicalDrive{drive}")
+        print("new config to program:")
+        _print_config(new_cfg, config.has_valid_signature(image[:config.CONFIG_SIZE]))
+        if not args.yes:
+            print("\npreview only — re-run with --yes to program (IRREVERSIBLE).")
+            return 0
+        d.write_image(image)
+        print("\nwrite sent (CF 54 04, 512 bytes). Board will re-enumerate.")
+    return 0
+
+
+_HANDLERS = {
+    "build": _cmd_build, "dump": _cmd_dump, "verify": _cmd_verify,
+    "list": _cmd_list, "read": _cmd_read, "backup": _cmd_backup,
+    "write": _cmd_write,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-
     if args.command is None:
         parser.print_help(sys.stderr)
         return 2
-
     handler = _HANDLERS.get(args.command)
     if handler is not None:
         return handler(args)
-
-    print(f"error: command '{args.command}' is not implemented yet "
-          "(pending Plan C / device transport)", file=sys.stderr)
+    print(f"error: command '{args.command}' is not implemented yet",
+          file=sys.stderr)
     return 3
 
 
