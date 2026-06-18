@@ -56,5 +56,5 @@ def test_verify_good_and_bad(tmp_path, capsys):
     assert "signature" in capsys.readouterr().err.lower()
 
 
-def test_set_command_still_stubbed():
-    assert cli.main(["set"]) == 3
+def test_no_command_returns_usage_code():
+    assert cli.main([]) == 2

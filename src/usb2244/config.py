@@ -201,6 +201,23 @@ def has_valid_signature(data: bytes) -> bool:
     return data[SIGNATURE_OFFSET:SIGNATURE_OFFSET + len(SIGNATURE)] == SIGNATURE
 
 
+def increment_serial(serial: str) -> str:
+    """Increment the trailing decimal run of a serial, preserving its width.
+
+    For batch programming: '000000225001' -> '000000225002'. The numeric run
+    keeps its digit count (zero-padded) and wraps within that width; any
+    non-digit suffix is preserved.
+    """
+    import re
+    m = re.search(r"(\d+)(\D*)$", serial)
+    if not m:
+        raise ValueError(f"serial {serial!r} has no numeric part to increment")
+    num, suffix = m.group(1), m.group(2)
+    width = len(num)
+    nxt = (int(num) + 1) % (10 ** width)
+    return serial[:m.start(1)] + str(nxt).zfill(width) + suffix
+
+
 def decode(data: bytes) -> Config:
     """Decode a 256-byte EEPROM image into a Config.
 

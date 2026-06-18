@@ -53,10 +53,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_write.add_argument("--drive", type=int, help="PhysicalDrive index")
     p_write.add_argument("--from-image", help="raw 256/512-byte image to write")
     _add_field_args(p_write)
+    p_write.add_argument("--increment-serial", action="store_true",
+                         help="bump the serial number's trailing digits")
     p_write.add_argument("--yes", action="store_true",
                          help="actually write (otherwise preview only)")
 
-    sub.add_parser("set", help="set (device; not yet implemented)")
+    p_set = sub.add_parser(
+        "set", help="Set config fields on the board (read-modify-write)")
+    p_set.add_argument("--drive", type=int, help="PhysicalDrive index")
+    _add_field_args(p_set)
+    p_set.add_argument("--increment-serial", action="store_true",
+                       help="bump the serial number's trailing digits "
+                            "(for batch programming)")
+    p_set.add_argument("--yes", action="store_true",
+                       help="actually write (otherwise preview only)")
 
     p_build = sub.add_parser("build", help="Build a .dat config image")
     p_build.add_argument("-o", "--out", required=True, help="output .dat path")
@@ -193,7 +203,7 @@ def _cmd_backup(args) -> int:
 
 def _image_to_write(args, current: bytes) -> bytes:
     """Resolve the 512-byte image to program from --from-image or field edits."""
-    if args.from_image:
+    if getattr(args, "from_image", None):
         raw = Path(args.from_image).read_bytes()
         if len(raw) == imagefile.EEPROM_SIZE:
             return raw
@@ -204,6 +214,8 @@ def _image_to_write(args, current: bytes) -> bytes:
             f"{imagefile.EEPROM_SIZE} bytes, got {len(raw)}")
     # read-modify-write: edit the current config in place
     cfg = _apply_fields(config.decode(current), args)
+    if getattr(args, "increment_serial", False):
+        cfg.serial_number = config.increment_serial(cfg.serial_number)
     return imagefile.build_eeprom_image(config.encode(cfg))
 
 
@@ -236,7 +248,8 @@ def _readback_config(drive: int, serial: str, retries: int = 20,
     return None
 
 
-def _cmd_write(args) -> int:
+def _program_and_verify(args, verb: str) -> int:
+    """Shared core for `write`/`set`: read-modify-write, then verify read-back."""
     from . import scsi
     drive = _resolve_drive(args)
     if drive is None:
@@ -247,7 +260,7 @@ def _cmd_write(args) -> int:
         expected = image[:config.CONFIG_SIZE]
         new_cfg = config.decode(expected)
         print(f"target: PhysicalDrive{drive}")
-        print("new config to program:")
+        print(f"config to {verb}:")
         _print_config(new_cfg, config.has_valid_signature(expected))
         if not args.yes:
             print("\npreview only — re-run with --yes to program (IRREVERSIBLE).")
@@ -271,10 +284,18 @@ def _cmd_write(args) -> int:
     return 1
 
 
+def _cmd_write(args) -> int:
+    return _program_and_verify(args, "program")
+
+
+def _cmd_set(args) -> int:
+    return _program_and_verify(args, "set")
+
+
 _HANDLERS = {
     "build": _cmd_build, "dump": _cmd_dump, "verify": _cmd_verify,
     "list": _cmd_list, "read": _cmd_read, "backup": _cmd_backup,
-    "write": _cmd_write,
+    "write": _cmd_write, "set": _cmd_set,
 }
 
 

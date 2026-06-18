@@ -41,3 +41,21 @@ def test_encode_ascii_field_pads_and_rejects():
 
 def test_decode_ascii_field_strips_padding():
     assert config.decode_ascii_field(b"SD/MMC\x00") == "SD/MMC"
+
+
+def test_increment_serial_preserves_width():
+    assert config.increment_serial("000000225001") == "000000225002"
+    assert config.increment_serial("000000225009") == "000000225010"
+
+
+def test_increment_serial_wraps_within_width():
+    assert config.increment_serial("99") == "00"
+
+
+def test_increment_serial_keeps_nondigit_suffix():
+    assert config.increment_serial("SN-0007") == "SN-0008"
+
+
+def test_increment_serial_without_digits_raises():
+    with pytest.raises(ValueError, match="numeric"):
+        config.increment_serial("ABCDEF")

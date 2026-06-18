@@ -20,10 +20,10 @@ def test_known_subcommands_are_registered():
     }
 
 
-def test_set_command_still_stubbed(capsys):
-    code = cli.main(["set"])
-    assert code == 3
-    assert "not implemented" in capsys.readouterr().err.lower()
+def test_all_commands_are_registered():
+    # every subcommand now has a handler (no stubs remain)
+    for name in cli.COMMANDS:
+        assert name in cli._HANDLERS
 
 
 def test_no_command_prints_help_and_errors(capsys):
@@ -129,3 +129,30 @@ def test_write_preview_does_not_touch_device(monkeypatch, capsys):
     assert code == 0
     assert "preview only" in capsys.readouterr().out
     assert _FakeDrive.store[4] == original  # unchanged
+
+
+def test_set_command_changes_field_and_verifies(monkeypatch, capsys):
+    from usb2244 import config
+    _install_fake_drive(monkeypatch, 4, config.encode(config.Config(product="Old")))
+    code = cli.main(["set", "--drive", "4", "--product", "New Name", "--yes"])
+    assert code == 0
+    assert "VERIFIED" in capsys.readouterr().out
+    assert config.decode(_FakeDrive.store[4]).product == "New Name"
+
+
+def test_set_increment_serial_bumps_and_persists(monkeypatch, capsys):
+    from usb2244 import config
+    start = config.encode(config.Config(serial_number="000000225001"))
+    _install_fake_drive(monkeypatch, 4, start)
+    code = cli.main(["set", "--drive", "4", "--increment-serial", "--yes"])
+    assert code == 0
+    assert config.decode(_FakeDrive.store[4]).serial_number == "000000225002"
+
+
+def test_write_increment_serial_flag(monkeypatch, capsys):
+    from usb2244 import config
+    start = config.encode(config.Config(serial_number="000000225009"))
+    _install_fake_drive(monkeypatch, 4, start)
+    code = cli.main(["write", "--drive", "4", "--increment-serial", "--yes"])
+    assert code == 0
+    assert config.decode(_FakeDrive.store[4]).serial_number == "000000225010"

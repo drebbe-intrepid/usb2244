@@ -1,11 +1,19 @@
 # USB2244 EEPROM Programming — Protocol Discovery Notes
 
-**Status:** Static analysis complete (tool binaries, INF, ReadMe, board enumeration).
-**Pending:** live USB capture to confirm exact DFU/nvstore framing + a real sample `.dat`.
+> **HISTORICAL DISCOVERY LOG.** This is the chronological record of how the
+> protocol was reverse-engineered, including dead ends. The **authoritative,
+> validated specification** is now
+> [`USB2244-usb-programming-protocol.md`](USB2244-usb-programming-protocol.md) —
+> read that for the real protocol; read this for the story.
+>
+> **Resolved (2026-06-17):** live USBPcap capture was completed and the protocol
+> is fully confirmed. Note the mid-investigation guess below that the mechanism
+> was "USB DFU over WinUSB" was **wrong** — the real write is a vendor **SCSI
+> `CF 54 04`** command (the original SCSI pass-through assumption was correct).
+> See the "RESOLVED" section at the end of this file and the spec above.
 
-This supersedes the original spec's transport assumption (SCSI pass-through of a raw
-512-byte image). The real mechanism is **USB DFU over WinUSB**, using a `.dat`
-descriptor/NVRAM image — see below.
+**Status:** Static analysis complete (tool binaries, INF, ReadMe, board enumeration).
+**Pending:** ~~live USB capture to confirm exact DFU/nvstore framing~~ — DONE.
 
 ## The board (this unit)
 
