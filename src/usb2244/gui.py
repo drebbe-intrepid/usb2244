@@ -22,8 +22,13 @@ class App:
         root.title("USB2244 EEPROM Programmer")
         self.vars: dict[str, tk.Variable] = {}
         self.error_labels: dict[str, ttk.Label] = {}
+        self.field_labels: dict[str, tk.Label] = {}
         self.choice_value_to_label: dict[str, dict] = {}
         self.choice_label_to_value: dict[str, dict] = {}
+        # Factory defaults, used to highlight fields the user has changed.
+        self.defaults = formmodel.config_to_values(Config())
+        self._normal_label_bg = None
+        self._highlight_bg = "#FFF7A8"  # light yellow
         self.base_config = Config()
         self.baseline = formmodel.config_to_values(self.base_config)
         self.device_index: int | None = None
@@ -119,8 +124,12 @@ class App:
                   justify=tk.LEFT).pack(fill=tk.BOTH, expand=True)
 
     def _build_field(self, parent, row, spec) -> None:
-        label = ttk.Label(parent, text=spec.label)
+        # Classic tk.Label (not ttk) so its background can be toggled to flag
+        # a field that differs from the factory default.
+        label = tk.Label(parent, text=spec.label)
         label.grid(row=row, column=0, sticky="w", pady=1)
+        if self._normal_label_bg is None:
+            self._normal_label_bg = label.cget("background")
         k = spec.kind
         if k == "bit":
             var = tk.BooleanVar()
@@ -150,7 +159,9 @@ class App:
         err = ttk.Label(parent, foreground="red")
         err.grid(row=row, column=2, sticky="w")
         self.vars[spec.key] = var
+        self.field_labels[spec.key] = label
         self.error_labels[spec.key] = err
+        var.trace_add("write", lambda *_a, k=spec.key: self._refresh_highlight(k))
 
     def _build_statusbar(self) -> None:
         bar = ttk.Frame(self.root, relief=tk.SUNKEN, padding=3)
@@ -179,6 +190,23 @@ class App:
 
     def current_config(self) -> Config:
         return formmodel.values_to_config(self.get_values(), base=self.base_config)
+
+    def _refresh_highlight(self, key: str) -> None:
+        """Tint a field's label light yellow when it differs from the default."""
+        label = self.field_labels.get(key)
+        if label is None or self._normal_label_bg is None:
+            return
+        var = self.vars[key]
+        try:
+            if key in self.choice_label_to_value:
+                cur = self.choice_label_to_value[key].get(var.get())
+            else:
+                cur = var.get()
+        except Exception:
+            return  # transient invalid entry (e.g. empty spinbox); leave as-is
+        changed = cur != self.defaults.get(key)
+        label.configure(
+            background=self._highlight_bg if changed else self._normal_label_bg)
 
     # -- help / dialogs ---------------------------------------------------
     def _show_help(self, spec) -> None:

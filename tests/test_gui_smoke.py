@@ -26,6 +26,27 @@ def test_app_constructs_and_roundtrips_values():
         root.destroy()
 
 
+def test_changed_fields_are_highlighted_vs_default():
+    from usb2244 import gui
+    from usb2244.config import Config
+    from usb2244 import formmodel
+    root = _root_or_skip()
+    try:
+        app = gui.App(root)
+        app.set_values(formmodel.config_to_values(Config()))
+        root.update_idletasks()
+        normal = str(app._normal_label_bg)
+        # defaults -> nothing highlighted
+        assert str(app.field_labels["product"].cget("background")) == normal
+        # change one field -> only that label turns yellow
+        app.set_values(formmodel.config_to_values(Config(product="Changed")))
+        root.update_idletasks()
+        assert str(app.field_labels["product"].cget("background")) == app._highlight_bg
+        assert str(app.field_labels["serial_number"].cget("background")) == normal
+    finally:
+        root.destroy()
+
+
 def test_main_is_callable():
     from usb2244 import gui
     assert callable(gui.main)
