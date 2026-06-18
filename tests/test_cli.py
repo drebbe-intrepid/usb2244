@@ -66,3 +66,66 @@ def test_image_to_write_from_image_file_256_duplicates(tmp_path):
     p.write_bytes(cfg256)
     img = cli._image_to_write(_write_args(from_image=str(p)), b"\x00" * 256)
     assert img == cfg256 * 2
+
+
+class _FakeDrive:
+    """Fake ScsiDrive backed by a shared store, so re-opens see persisted data.
+
+    Set `persist=False` on the class to simulate a write that doesn't stick.
+    """
+    store: dict = {}
+    persist = True
+
+    def __init__(self, index, ioctl=None):
+        self.index = index
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read_config(self):
+        return _FakeDrive.store[self.index]
+
+    def write_image(self, image):
+        if _FakeDrive.persist:
+            _FakeDrive.store[self.index] = image[:256]
+
+
+def _install_fake_drive(monkeypatch, index, current_bytes, persist=True):
+    from usb2244 import scsi
+    _FakeDrive.store = {index: current_bytes}
+    _FakeDrive.persist = persist
+    monkeypatch.setattr(scsi, "ScsiDrive", _FakeDrive)
+    monkeypatch.setattr(scsi, "find_usb2244_drives", lambda *a, **k: [(index, None)])
+
+
+def test_write_verifies_readback_success(monkeypatch, capsys):
+    from usb2244 import config
+    _install_fake_drive(monkeypatch, 4, config.encode(config.Config(product="Old")))
+    code = cli.main(["write", "--drive", "4", "--product", "New Name", "--yes"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "VERIFIED" in out
+    assert config.decode(_FakeDrive.store[4]).product == "New Name"
+
+
+def test_write_reports_mismatch_when_not_persisted(monkeypatch, capsys):
+    from usb2244 import config
+    _install_fake_drive(monkeypatch, 4, config.encode(config.Config(product="Old")),
+                        persist=False)
+    code = cli.main(["write", "--drive", "4", "--product", "New Name", "--yes"])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "MISMATCH" in err
+
+
+def test_write_preview_does_not_touch_device(monkeypatch, capsys):
+    from usb2244 import config
+    original = config.encode(config.Config(product="Old"))
+    _install_fake_drive(monkeypatch, 4, original)
+    code = cli.main(["write", "--drive", "4", "--product", "New Name"])  # no --yes
+    assert code == 0
+    assert "preview only" in capsys.readouterr().out
+    assert _FakeDrive.store[4] == original  # unchanged

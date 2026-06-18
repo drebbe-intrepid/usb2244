@@ -207,6 +207,35 @@ def _image_to_write(args, current: bytes) -> bytes:
     return imagefile.build_eeprom_image(config.encode(cfg))
 
 
+def _readback_config(drive: int, serial: str, retries: int = 20,
+                     delay: float = 0.5) -> bytes | None:
+    """Re-read the board after a write, tolerating the re-enumeration window.
+
+    Retries the given drive index (and re-discovers, in case the index moved)
+    until a drive reporting `serial` answers, or attempts run out.
+    """
+    import time
+
+    from . import scsi
+    for attempt in range(retries):
+        candidates = [drive]
+        try:
+            candidates += [i for i, _ in scsi.find_usb2244_drives()]
+        except Exception:
+            pass
+        for idx in dict.fromkeys(candidates):
+            try:
+                with scsi.ScsiDrive(idx) as d:
+                    data = d.read_config()
+            except Exception:
+                continue
+            if config.decode(data).serial_number == serial:
+                return data
+        if attempt < retries - 1:
+            time.sleep(delay)
+    return None
+
+
 def _cmd_write(args) -> int:
     from . import scsi
     drive = _resolve_drive(args)
@@ -215,16 +244,31 @@ def _cmd_write(args) -> int:
     with scsi.ScsiDrive(drive) as d:
         current = d.read_config()
         image = _image_to_write(args, current)
-        new_cfg = config.decode(image[:config.CONFIG_SIZE])
+        expected = image[:config.CONFIG_SIZE]
+        new_cfg = config.decode(expected)
         print(f"target: PhysicalDrive{drive}")
         print("new config to program:")
-        _print_config(new_cfg, config.has_valid_signature(image[:config.CONFIG_SIZE]))
+        _print_config(new_cfg, config.has_valid_signature(expected))
         if not args.yes:
             print("\npreview only — re-run with --yes to program (IRREVERSIBLE).")
             return 0
         d.write_image(image)
-        print("\nwrite sent (CF 54 04, 512 bytes). Board will re-enumerate.")
-    return 0
+        print("\nwrite sent (CF 54 04, 512 bytes). Board re-enumerating...")
+
+    readback = _readback_config(drive, new_cfg.serial_number)
+    if readback is None:
+        print("WARNING: write sent but board could not be re-read to verify.",
+              file=sys.stderr)
+        return 1
+    if readback == expected:
+        print("VERIFIED: read-back matches the programmed config.")
+        return 0
+    diffs = [f"0x{i:02x}" for i in range(config.CONFIG_SIZE)
+             if readback[i] != expected[i]]
+    print(f"ERROR: read-back MISMATCH at {len(diffs)} byte(s): "
+          f"{', '.join(diffs[:12])}{' ...' if len(diffs) > 12 else ''}",
+          file=sys.stderr)
+    return 1
 
 
 _HANDLERS = {
