@@ -201,6 +201,31 @@ Critical details confirmed live on hardware:
 buf[1:257]) to verify. Working read confirmed; write-with-enable pending test.
 Script `C:\temp\nvram_read2.py` has the correct read.
 
+### CORRECTION — CF 54 01 is the DFU DETACH, not write-enable
+
+Live test: sending `CF 54 01` (SCSI) re-enumerated the board to **PID 0x2DF0
+(DFU mode, WinUSB, "SMSC DFU Driver v2")**. So `CF 54 01` = DFU detach (a wrong
+turn for config writing). Recovery from DFU mode = **physically unplug/replug the
+board** (USB reset via libusb did NOT exit DFU mode).
+
+DFU device (0x2DF0) details (validated our Plan C DFU engine live!): interface
+class 0xFE/sub 0x01 (DFU), functional desc `07 21 07 e8 03 fe ff`
+(bmAttributes=0x07 dnload+upload+manifest-tolerant, wTransferSize=0xFFFE). DFU
+GETSTATUS → state=2 (dfuIDLE), OK. **DFU UPLOAD block 0 returns all zeros** → the
+config EEPROM is NOT at DFU block 0 (that's firmware space); config write is NOT
+plain DFU DNLOAD.
+
+USBDM.exe's actual config-WRITE path (fn ~0x40f690): open the **disk** via
+SetupAPI + `GUID_DEVINTERFACE_DISK` ({53F56307-...}) → `CF 54 04` (512B) →
+free/exit. **No enable, no detach, no poll** — byte-identical to our write. Yet
+ours doesn't persist. Leading remaining hypothesis: the **512-byte write payload**
+(USBDM loads a real 512B `.dat`; we sent 256 config + 256 zeros — the second 256B
+or a checksum may matter). Definitive next step: **USB capture** of USBDM's
+successful "Update Device" (needs a genuine reboot for USBPcap — not yet done),
+or try writing a full/mirrored 512B image once the board is back in MSC mode.
+
+CURRENT BOARD STATE: stuck in DFU mode (PID 0x2DF0) pending physical replug.
+
 ## Open questions (resolve via capture + sample .dat)
 
 1. Exact `nvstore` framing: plain DFU DNLOAD/UPLOAD of the `.dat` payload, or a
