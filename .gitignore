@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 datasheet/datasheet_text.txt
+captures/*
+!captures/README.md
