@@ -182,3 +182,47 @@ def encode(cfg: Config) -> bytes:
 
     buf[SIGNATURE_OFFSET:SIGNATURE_OFFSET + len(SIGNATURE)] = SIGNATURE
     return bytes(buf)
+
+
+def has_valid_signature(data: bytes) -> bool:
+    """True if the image carries the required 'ATA2' NVSTORE signature."""
+    return data[SIGNATURE_OFFSET:SIGNATURE_OFFSET + len(SIGNATURE)] == SIGNATURE
+
+
+def decode(data: bytes) -> Config:
+    """Decode a 256-byte EEPROM image into a Config."""
+    if len(data) != CONFIG_SIZE:
+        raise ValueError(
+            f"config image must be {CONFIG_SIZE} bytes, got {len(data)}")
+    return Config(
+        serial_number=decode_utf16_field(
+            data[OFF_SER_NUM:OFF_SER_NUM + LEN_SER_NUM], data[OFF_SER_LEN]),
+        vid=int.from_bytes(data[OFF_VID:OFF_VID + 2], "little"),
+        pid=int.from_bytes(data[OFF_PID:OFF_PID + 2], "little"),
+        lang_id=int.from_bytes(data[OFF_LANG_ID:OFF_LANG_ID + 2], "little"),
+        manufacturer=decode_utf16_field(
+            data[OFF_MFR_STR:OFF_MFR_STR + LEN_MFR_STR], data[OFF_MFR_LEN]),
+        product=decode_utf16_field(
+            data[OFF_PRD_STR:OFF_PRD_STR + LEN_PRD_STR], data[OFF_PRD_LEN]),
+        bm_attributes=data[OFF_BM_ATT],
+        max_power=data[OFF_MAX_PWR],
+        att_lb=data[OFF_ATT_LB],
+        att_hlb=data[OFF_ATT_HLB],
+        att_lhb=data[OFF_ATT_LHB],
+        att_hb=data[OFF_ATT_HB],
+        ms_power=(data[OFF_MS_PWR], data[OFF_MS_PWR + 1]),
+        xd_power=(data[OFF_XD_PWR], data[OFF_XD_PWR + 1]),
+        sd_power=(data[OFF_SD_PWR], data[OFF_SD_PWR + 1]),
+        led_blink_interval=data[OFF_LED_INT],
+        led_blink_duration=data[OFF_LED_DUR],
+        dev0_id=decode_ascii_field(data[OFF_DEV0:OFF_DEV0 + LEN_DEV]),
+        dev1_id=decode_ascii_field(data[OFF_DEV1:OFF_DEV1 + LEN_DEV]),
+        dev2_id=decode_ascii_field(data[OFF_DEV2:OFF_DEV2 + LEN_DEV]),
+        dev3_id=decode_ascii_field(data[OFF_DEV3:OFF_DEV3 + LEN_DEV]),
+        inquiry_vendor=decode_ascii_field(
+            data[OFF_INQ_VEN:OFF_INQ_VEN + LEN_INQ_VEN]),
+        inquiry_product=decode_ascii_field(
+            data[OFF_INQ_PRD:OFF_INQ_PRD + LEN_INQ_PRD]),
+        dyn_num_lun=data[OFF_DYN_NUM_LUN],
+        dev_lun_map=tuple(data[OFF_DEV_LUN_MAP:OFF_DEV_LUN_MAP + 4]),
+    )
