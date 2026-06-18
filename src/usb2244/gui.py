@@ -119,7 +119,8 @@ class App:
                   justify=tk.LEFT).pack(fill=tk.BOTH, expand=True)
 
     def _build_field(self, parent, row, spec) -> None:
-        ttk.Label(parent, text=spec.label).grid(row=row, column=0, sticky="w", pady=1)
+        label = ttk.Label(parent, text=spec.label)
+        label.grid(row=row, column=0, sticky="w", pady=1)
         k = spec.kind
         if k == "bit":
             var = tk.BooleanVar()
@@ -140,7 +141,12 @@ class App:
             var = tk.StringVar()
             widget = ttk.Entry(parent, textvariable=var, width=32)
         widget.grid(row=row, column=1, sticky="w", padx=4)
-        widget.bind("<FocusIn>", lambda e, s=spec: self._show_help(s))
+        # Show help on hover (mouse-over) as well as keyboard focus, so the
+        # user never has to click/toggle a control to read what it does.
+        show = lambda e, s=spec: self._show_help(s)
+        widget.bind("<FocusIn>", show)
+        widget.bind("<Enter>", show)
+        label.bind("<Enter>", show)
         err = ttk.Label(parent, foreground="red")
         err.grid(row=row, column=2, sticky="w")
         self.vars[spec.key] = var
