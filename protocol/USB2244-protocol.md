@@ -168,6 +168,39 @@ USBDM doing a successful "Update Device" to see the exact command order.
 Reusable scripts: `C:\temp\nvram_read.py` (read+INQUIRY), `C:\temp\nvram_write.py`
 (write+verify). Board = `\\.\PhysicalDrive4`, vendor opcode `CF 54`.
 
+### RESOLVED — complete CF 54 command set (disassembled from USBDM.exe)
+
+`update_descr_all_devices.exe` only used CF 54 03/04 and was the WRONG/partial
+path. **USBDM.exe** (the tool that actually programs USB2244) uses the full set
+(all via `IOCTL_SCSI_PASS_THROUGH_DIRECT`, CdbLength 16, timeout 1000 ms):
+
+| CDB | DataIn | XferLen | Function |
+|-----|--------|---------|----------|
+| `CF 54 01` | 2 (none) | 0 | **enable write / unlock** (no data) |
+| `CF 54 02` | 1 (in) | small | **status poll** (waits for result[0]==0) |
+| `CF 54 03 00 40` | 1 (in) | **0x101 (257)** | **read NVRAM** |
+| `CF 54 04` | 0 (out) | 512 | **write NVRAM** (Cdb[3] bit7 = image ATT_LB bit7) |
+
+Critical details confirmed live on hardware:
+- **READ**: `CF 54 03 00 40`, 257-byte transfer. The response is **1 prefix byte
+  + 256 bytes of config** — i.e. the real config is at **offset 1** of the buffer
+  (`buf[1:257]`). My earlier `CF 54 03` (no `Cdb[4]=0x40`, 512 len) returned all
+  zeros — that was the bug, NOT a blank EEPROM. Re-read shows the board's real
+  config: VID 0424, PID 2240, serial "000000225001", mfr "Generic" (no product
+  string, no ATA2 sig → chip uses internal defaults).
+- **WRITE**: `CF 54 04` is byte-identical to update_descr's, BUT must be preceded
+  by **`CF 54 01` (enable)**. A bare `CF 54 04` is accepted (GOOD) and resets the
+  device but does NOT persist. Write buffer = 256-byte config at offset 0 +
+  256-byte zero pad (512 total); EEPROM layout is offset 0 (datasheet), the +1 is
+  only a read-response prefix.
+- USBDM also does a driver swap (`newdev!UpdateDriverForPlugAndPlayDevices`) +
+  WinUSB for FIRMWARE, but the NVRAM/config path is pure SCSI pass-through (above).
+
+**Programmer sequence:** `CF 54 01` (enable) → `CF 54 04` (write 512) →
+[device resets] → re-open new PhysicalDrive → `CF 54 03 00 40` (read 257, decode
+buf[1:257]) to verify. Working read confirmed; write-with-enable pending test.
+Script `C:\temp\nvram_read2.py` has the correct read.
+
 ## Open questions (resolve via capture + sample .dat)
 
 1. Exact `nvstore` framing: plain DFU DNLOAD/UPLOAD of the `.dat` payload, or a
