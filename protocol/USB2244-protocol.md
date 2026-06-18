@@ -91,9 +91,33 @@ board's `\\.\PhysicalDriveN`). Once in DFU mode the device binds WinUSB and the
 standard DFU UPLOAD/DNLOAD flow applies. This matches USBDM's strings
 (SCSI INQUIRY, `\\.\SMSCPSWD`, "Swap Pnp driver", `DeviceIoControl`).
 
-Remaining unknown: the exact **vendor SCSI CDB** (opcode + payload) that triggers
-the detach, and the DFU **block framing** for `nvstore`. Both are revealed by a
-USB capture, or by disassembling `update_descr_all_devices.exe`.
+### RESOLVED by disassembling `update_descr_all_devices.exe` (capstone)
+
+The config NVRAM is read/written by a **vendor SCSI command over the mass-storage
+pipe** using `IOCTL_SCSI_PASS_THROUGH_DIRECT` to `\\.\PhysicalDriveN` — **no DFU,
+no driver swap, no WinUSB, no reboot** for the descriptor/config. (DFU/WinUSB in
+the tool is for firmware download on other parts.)
+
+Vendor opcode family **`CF 54 <sub>`** (CdbLength 16, timeout 1000 ms):
+
+| CDB[0..2] | SPTD DataIn | XferLen | Function |
+|-----------|-------------|---------|----------|
+| `CF 54 03` | 1 = DATA_IN  | 512 | **Read NVRAM** (512-byte image) |
+| `CF 54 04` | 0 = DATA_OUT | 512 | **Write NVRAM** (checks `ATA2`/`BNK2` sig before writing) |
+| `CF 54 ??` | 1 = DATA_IN  | 13  | read version/info |
+
+- CDB is 16 bytes; only the first 3 are set (rest zero). Data length is carried
+  by the SPTD `DataTransferLength` field, not the CDB.
+- **On-wire image is 512 bytes**; our 256-byte config occupies the first half.
+  Valid signature at 0xFC is `ATA2` **or** `BNK2`.
+- Code refs (in `update_descr_all_devices.exe`, ImageBase 0x400000):
+  read fn ~0x402bf0 (CF 54 03), write fn ~0x401cf0 (CF 54 04, with ATA2/BNK2
+  check), version fn ~0x401b90.
+
+**Implication for the programmer:** the config transport is a thin SCSI
+pass-through layer (ctypes `DeviceIoControl`), not the DFU engine. Plan D should
+target SCSI pass-through; the DFU modules from Plan C remain available but unused
+for the config path.
 
 ## Open questions (resolve via capture + sample .dat)
 
