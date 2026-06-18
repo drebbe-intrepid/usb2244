@@ -166,6 +166,10 @@ The protocol and byte map were reverse‑engineered and documented here:
 - **[Configuration EEPROM map](protocol/USB2244-eeprom-map.md)** — the authoritative
   256‑byte field layout, defaults, and codec rules (from datasheet DS00001979A §7.2).
 
+> The Microchip USB2244 datasheet (DS00001979A) is **not redistributed** in this
+> repository. Download it from the
+> [Microchip USB2244 product page](https://www.microchip.com/en-us/product/USB2244).
+
 Design and implementation records:
 
 - [GUI design spec](docs/superpowers/specs/2026-06-18-usb2244-gui-design.md) ·
@@ -204,3 +208,13 @@ python -m pytest
 The device transport is injectable, so the codec, form model, programmer, and CLI are
 tested without hardware; the GUI has a construction/behavior smoke test, and a golden
 512‑byte vendor capture pins the encoder byte‑for‑byte.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
+
+The Microchip USB2244 datasheet is © Microchip Technology Inc. and is not included in
+this repository; obtain it from
+[Microchip](https://www.microchip.com/en-us/product/USB2244).
