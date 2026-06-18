@@ -249,7 +249,7 @@ class _STORAGE_DEVICE_NUMBER(ctypes.Structure):
 
 # GUID_DEVINTERFACE_DISK {53f56307-b6bf-11d0-94f2-00a0c91efb8b}
 _GUID_DEVINTERFACE_DISK = _GUID(
-    0x53f56307, 0x6b6f, 0x11d0,
+    0x53f56307, 0xb6bf, 0x11d0,
     (ctypes.c_ubyte * 8)(0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b))
 
 
