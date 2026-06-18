@@ -139,6 +139,35 @@ Confirmed against the board (PhysicalDrive4, elevated SCSI pass-through, 64-bit
   ignored by the chip (internal defaults used) — so an incomplete/garbage write
   cannot brick enumeration; worst case the board falls back to defaults.
 
+### Live WRITE test result (CF 54 04) — accepted but did NOT persist
+
+Wrote a valid 256-byte image (product "INTREPID TEST", serial "ICS000000001",
+ATA2 sig) padded to 512 via `CF 54 04` (DATA_OUT) to PhysicalDrive4:
+- Write returned ok=1, ScsiStatus=0 (GOOD), and the **device immediately reset /
+  re-enumerated** (next SCSI call failed err=1167 ERROR_DEVICE_NOT_CONNECTED).
+- After re-enumeration the board came back with **default** config (serial
+  000000225001, product "Ultra HS-COMBO") and a re-read of NVRAM is **still all
+  zeros**. So the single `CF 54 04` command resets the device but the EEPROM
+  content did not change. Board is unharmed.
+
+**Leading hypotheses for non-persistence (to resume):**
+1. **EEPROM hardware write-protect** asserted → writes silently ignored, command
+   still returns GOOD. (Most likely. Check for a WP jumper/strap on the board.)
+2. A **multi-step write sequence** is required (unlock/erase before `CF 54 04`).
+   The writer binary has a second write helper at fn ~0x402cc0 using a CDB built
+   from an ASCII "0123456…" pattern in 64-byte chunks (helper 0x4028c0) — not yet
+   decoded. Also examine the **caller** of fn 0x401cf0 (CF 54 04) for preceding
+   commands.
+3. The 512-byte payload's **second 256 bytes** may need specific content (mirror),
+   not zeros.
+
+**Next actions on resume:** (a) ask owner re: EEPROM write-protect jumper;
+(b) disassemble the full write sequence (caller of CF 54 04 + helper 0x402cc0 /
+0x4028c0) to find any unlock/erase/chunk steps; (c) optionally USBPcap-capture
+USBDM doing a successful "Update Device" to see the exact command order.
+Reusable scripts: `C:\temp\nvram_read.py` (read+INQUIRY), `C:\temp\nvram_write.py`
+(write+verify). Board = `\\.\PhysicalDrive4`, vendor opcode `CF 54`.
+
 ## Open questions (resolve via capture + sample .dat)
 
 1. Exact `nvstore` framing: plain DFU DNLOAD/UPLOAD of the `.dat` payload, or a
