@@ -16,12 +16,12 @@ def test_known_subcommands_are_registered():
         a for a in parser._actions if a.dest == "command"
     )
     assert set(subparsers_action.choices) == {
-        "list", "backup", "dump", "read", "write", "set", "verify",
+        "list", "backup", "read", "write", "set", "build", "dump", "verify",
     }
 
 
 def test_stub_command_reports_not_implemented(capsys):
-    code = cli.main(["dump"])
+    code = cli.main(["read"])
     assert code == 3
     assert "not implemented" in capsys.readouterr().err.lower()
 
