@@ -119,6 +119,26 @@ pass-through layer (ctypes `DeviceIoControl`), not the DFU engine. Plan D should
 target SCSI pass-through; the DFU modules from Plan C remain available but unused
 for the config path.
 
+### Verified live on hardware (read path)
+
+Confirmed against the board (PhysicalDrive4, elevated SCSI pass-through, 64-bit
+`SCSI_PASS_THROUGH_DIRECT`, Length=56):
+- **Control test** — standard SCSI `INQUIRY` (12 00 00 00 24 00) returns
+  vendor `"Generic "`, product `"Ultra HS-COMBO"`, rev `"1.98"`. Plumbing correct.
+- **`CF 54 03`** read returns ScsiStatus=0 (GOOD) with 512 bytes — currently
+  **all zeros**. Two possible explanations: (a) the EEPROM is blank, or (b) NVRAM
+  read is **protected/read-only by default** and returns zeros until a setting is
+  changed to enable access. Per the board owner, the EEPROM is **not** blank and a
+  read-only setting must be disabled first — so `CF 54 03` alone is insufficient;
+  there is likely an unlock/enable step (candidate: the version/helper commands
+  `CF 54 ??` at fns ~0x401b90 and ~0x402cc0, the latter building a CDB/payload
+  from an ASCII "0123456" pattern — possibly a key/unlock). TODO: identify the
+  read-enable command (disassemble USBDM.exe/PLDU.exe read path, or capture).
+- Safety note for writes: the device validates the `ATA2`/`BNK2` signature before
+  committing a write (`CF 54 04`), and an EEPROM without a valid signature is
+  ignored by the chip (internal defaults used) — so an incomplete/garbage write
+  cannot brick enumeration; worst case the board falls back to defaults.
+
 ## Open questions (resolve via capture + sample .dat)
 
 1. Exact `nvstore` framing: plain DFU DNLOAD/UPLOAD of the `.dat` payload, or a
