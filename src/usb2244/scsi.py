@@ -325,7 +325,8 @@ class _RealEjectBackend:
         rc = cfgmgr.CM_Request_Device_EjectW(
             devinst, ctypes.byref(veto_type), veto, 256, 0)
         if rc != _CR_SUCCESS:
-            raise EjectError(f"CM_Request_Device_Eject failed (CR={rc})")
+            raise EjectError(
+                f"CM_Request_Device_Eject failed (CR={rc}, veto={veto.value!r})")
 
 
 def eject_drive(index: int, backend=None) -> None:
@@ -334,6 +335,7 @@ def eject_drive(index: int, backend=None) -> None:
     `backend` is injectable for tests; the default talks to Windows
     SetupAPI/CfgMgr32.
     """
-    backend = backend or _RealEjectBackend()
+    if backend is None:
+        backend = _RealEjectBackend()
     devinst = backend.devinst_for_drive(index)
     backend.request_eject(devinst)
