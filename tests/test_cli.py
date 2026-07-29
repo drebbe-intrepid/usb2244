@@ -75,6 +75,7 @@ class _FakeDrive:
     """
     store: dict = {}
     persist = True
+    read_count = 0
 
     def __init__(self, index, ioctl=None):
         self.index = index
@@ -86,6 +87,7 @@ class _FakeDrive:
         return False
 
     def read_config(self):
+        _FakeDrive.read_count += 1
         return _FakeDrive.store[self.index]
 
     def write_image(self, image):
@@ -97,6 +99,7 @@ def _install_fake_drive(monkeypatch, index, current_bytes, persist=True):
     from usb2244 import scsi
     _FakeDrive.store = {index: current_bytes}
     _FakeDrive.persist = persist
+    _FakeDrive.read_count = 0
     monkeypatch.setattr(scsi, "ScsiDrive", _FakeDrive)
     monkeypatch.setattr(scsi, "find_usb2244_drives", lambda *a, **k: [(index, None)])
 
@@ -109,6 +112,26 @@ def test_write_verifies_readback_success(monkeypatch, capsys):
     assert code == 0
     assert "VERIFIED" in out
     assert config.decode(_FakeDrive.store[4]).product == "New Name"
+
+
+def test_write_from_image_skips_prewrite_config_read(monkeypatch, capsys, tmp_path):
+    from usb2244 import config
+
+    original = config.encode(config.Config(product="Old"))
+    replacement = config.encode(config.Config(product="New"))
+    image_path = tmp_path / "replacement.dat"
+    image_path.write_bytes(replacement)
+    _install_fake_drive(monkeypatch, 4, original)
+
+    code = cli.main([
+        "write", "--drive", "4", "--from-image", str(image_path), "--yes",
+    ])
+
+    assert code == 0
+    assert "VERIFIED" in capsys.readouterr().out
+    # The only read is verification after the write. A --from-image write does
+    # not need to read and immediately reopen the device before programming.
+    assert _FakeDrive.read_count == 1
 
 
 def test_write_reports_mismatch_when_not_persisted(monkeypatch, capsys):

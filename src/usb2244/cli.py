@@ -225,8 +225,14 @@ def _program_and_verify(args, verb: str) -> int:
     drive = _resolve_drive(args)
     if drive is None:
         return 1
-    with scsi.ScsiDrive(drive) as d:
-        current = d.read_config()
+    if getattr(args, "from_image", None):
+        # A complete config was supplied, so avoid opening and reading the drive
+        # immediately before reopening it for the write. This also matches the GUI,
+        # which programs its already-selected drive and prebuilt image directly.
+        current = b""
+    else:
+        with scsi.ScsiDrive(drive) as d:
+            current = d.read_config()
     image = _image_to_write(args, current)
     expected = image[:config.CONFIG_SIZE]
     new_cfg = config.decode(expected)
