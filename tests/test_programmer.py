@@ -59,3 +59,14 @@ def test_readback_config_returns_none_when_serial_never_matches(monkeypatch):
     out = programmer.readback_config(4, "999", retries=3, delay=0,
                                      sleep=lambda _s: None)
     assert out is None
+
+
+def test_readback_config_default_waits_up_to_45_seconds(monkeypatch):
+    _install(monkeypatch, 4, config.encode(config.Config(serial_number="111")))
+    delays = []
+
+    out = programmer.readback_config(4, "999", sleep=delays.append)
+
+    assert out is None
+    assert len(delays) == 89
+    assert sum(delays) == 44.5

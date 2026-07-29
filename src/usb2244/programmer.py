@@ -26,13 +26,14 @@ def _noop(_msg: str) -> None:
     pass
 
 
-def readback_config(drive: int, serial: str, retries: int = 20,
+def readback_config(drive: int, serial: str, retries: int = 90,
                     delay: float = 0.5,
                     sleep: Callable[[float], None] = time.sleep) -> bytes | None:
     """Re-read the board after a write, tolerating re-enumeration.
 
     Retries the given index (re-discovering, in case it moved) until a drive
-    reporting `serial` answers, or attempts run out. `sleep` is injectable.
+    reporting `serial` answers, or the default 45-second window expires.
+    `sleep` is injectable.
     """
     for attempt in range(retries):
         candidates = [drive]
