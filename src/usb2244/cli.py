@@ -57,6 +57,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="bump the serial number's trailing digits")
     p_write.add_argument("--yes", action="store_true",
                          help="actually write (otherwise preview only)")
+    p_write.add_argument("--no-verify", action="store_true",
+                         help="return after the write without read-back verification")
 
     p_set = sub.add_parser(
         "set", help="Set config fields on the board (read-modify-write)")
@@ -67,6 +69,8 @@ def build_parser() -> argparse.ArgumentParser:
                             "(for batch programming)")
     p_set.add_argument("--yes", action="store_true",
                        help="actually write (otherwise preview only)")
+    p_set.add_argument("--no-verify", action="store_true",
+                       help="return after the write without read-back verification")
 
     p_build = sub.add_parser("build", help="Build a .dat config image")
     p_build.add_argument("-o", "--out", required=True, help="output .dat path")
@@ -241,6 +245,11 @@ def _program_and_verify(args, verb: str) -> int:
     _print_config(new_cfg, config.has_valid_signature(expected))
     if not args.yes:
         print("\npreview only — re-run with --yes to program (IRREVERSIBLE).")
+        return 0
+    if getattr(args, "no_verify", False):
+        with scsi.ScsiDrive(drive) as d:
+            d.write_image(image)
+        print("\nWRITE SENT: verification skipped; power-cycle before read-back.")
         return 0
     print("\nwrite sent (CF 54 04, 512 bytes). Board re-enumerating...")
     result = programmer.program_image(drive, image)

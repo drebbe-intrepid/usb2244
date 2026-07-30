@@ -134,6 +134,26 @@ def test_write_from_image_skips_prewrite_config_read(monkeypatch, capsys, tmp_pa
     assert _FakeDrive.read_count == 1
 
 
+def test_write_no_verify_skips_readback(monkeypatch, capsys, tmp_path):
+    from usb2244 import config
+
+    original = config.encode(config.Config(product="Old"))
+    replacement = config.encode(config.Config(product="New"))
+    image_path = tmp_path / "replacement.dat"
+    image_path.write_bytes(replacement)
+    _install_fake_drive(monkeypatch, 4, original)
+
+    code = cli.main([
+        "write", "--drive", "4", "--from-image", str(image_path),
+        "--yes", "--no-verify",
+    ])
+
+    assert code == 0
+    assert "verification skipped" in capsys.readouterr().out.lower()
+    assert _FakeDrive.read_count == 0
+    assert config.decode(_FakeDrive.store[4]).product == "New"
+
+
 def test_write_reports_mismatch_when_not_persisted(monkeypatch, capsys):
     from usb2244 import config
     _install_fake_drive(monkeypatch, 4, config.encode(config.Config(product="Old")),

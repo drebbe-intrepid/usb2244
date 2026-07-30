@@ -1,3 +1,5 @@
+import pytest
+
 from usb2244 import config
 from usb2244.config import Config
 
@@ -19,6 +21,11 @@ def test_serial_descriptor_bytes():
     assert img[0x00] == 0x1A
     assert img[0x01] == 0x03
     assert img[0x02:0x0E] == "000000225001".encode("utf-16-le")[:12]
+
+
+def test_serial_rejects_non_hex_digits():
+    with pytest.raises(ValueError, match="1 to 12 hexadecimal digits"):
+        config.encode(Config(serial_number="FXTRAM"))
 
 
 def test_language_block_defaults():

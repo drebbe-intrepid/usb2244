@@ -14,6 +14,7 @@ STRING_DESC_TYPE = 0x03
 # USB string-descriptor fields are padded with 0xFF (the EEPROM-erased value),
 # matching USBDM's known-good image. Fixed-width ASCII fields pad with 0x00.
 STRING_PAD = 0xFF
+HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 
 def string_descriptor_length(text: str) -> int:
@@ -137,6 +138,13 @@ class Config:
 
 def encode(cfg: Config) -> bytes:
     """Encode a Config into the 256-byte EEPROM image."""
+    if not (1 <= len(cfg.serial_number) <= 12) or any(
+        char not in HEX_DIGITS for char in cfg.serial_number
+    ):
+        raise ValueError(
+            "USB2244 serial_number must contain 1 to 12 hexadecimal digits"
+        )
+
     buf = bytearray(CONFIG_SIZE)
 
     buf[OFF_SER_LEN] = string_descriptor_length(cfg.serial_number)
